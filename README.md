@@ -111,6 +111,6 @@ python scripts/build_report.py --pdf   # perlu Microsoft Word untuk ekspor PDF
 | Model engineer | Nama Anggota 2 |
 | Model engineer (eksperimen & ablasi) | Nama Anggota 3 |
 | Evaluator | Nama Anggota 4 |
-| System engineer | Nama Anggota 5 |
+| System engineer | Triztan Fairuz Portanio Herangga |
 
 > Harga di `app/harga_sampah.json` bersifat ilustratif. Sesuaikan dengan daftar harga pengepul setempat.
