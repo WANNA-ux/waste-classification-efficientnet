@@ -1,0 +1,42 @@
+[
+ {
+  "file": "samples/battery.jpg",
+  "label": "battery"
+ },
+ {
+  "file": "samples/biological.jpg",
+  "label": "biological"
+ },
+ {
+  "file": "samples/brown-glass.jpg",
+  "label": "brown-glass"
+ },
+ {
+  "file": "samples/cardboard.jpg",
+  "label": "cardboard"
+ },
+ {
+  "file": "samples/green-glass.jpg",
+  "label": "green-glass"
+ },
+ {
+  "file": "samples/metal.jpg",
+  "label": "metal"
+ },
+ {
+  "file": "samples/paper.jpg",
+  "label": "paper"
+ },
+ {
+  "file": "samples/plastic.jpg",
+  "label": "plastic"
+ },
+ {
+  "file": "samples/trash.jpg",
+  "label": "trash"
+ },
+ {
+  "file": "samples/white-glass.jpg",
+  "label": "white-glass"
+ }
+]
