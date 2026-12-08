@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Bank Sampah</title>
+<meta name="claude:search" content="Dashboard pemilah sampah: unggah atau seret foto sampah, model EfficientNet-B0 berjalan di browser lalu menebak jenisnya (baterai, kaca, kardus, kertas, plastik, logam, organik, residu) beserta tingkat keyakinan, harga per kg, warna tong, dan instruksi penanganan. Objek 3D Three.js di meja putar menampilkan hasilnya, ada catatan setoran sesi, serta grafik performa model dan dampak bisnis. Mirip mesin kasir bank sampah atau aplikasi pengenal gambar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: meja layanan bank sampah yang cekatan, ramah, tapi tetap rapi seperti alat kerja
+   IDEA: stasiun pemilah: foto masuk, laser memindai, objek naik ke meja putar, slip setoran keluar
+   PICTURE: meja putar 3D berisi 10 jenis sampah; hasil pindai naik ke tengah dengan tong warnanya
+   COLOUR and TYPE: teal tua stasiun + kuning tong anorganik sebagai aksen; Space Grotesk + Inter
+   LAYOUT: pita gelap berisi pemindai di layar pertama, lalu setoran, performa, dampak di dasar putih */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0d1514);--ink:light-dark(#11211f,#e7f0ee);--dim:light-dark(#566965,#98ada9);
+  --line:light-dark(#e1e8e6,#223230);--soft:light-dark(#f2f6f5,#142120);
+  --deep:#0e3b38;--deep2:#092826;--dink:#e8f3f0;--ddim:#9ec0b9;--dline:#1f514c;
+  --sun:#ffc93c;--sunk:#2b2200;--crit:light-dark(#b93a26,#ff8b76);--ok:light-dark(#18714f,#5ed3a3);
+  --base:light-dark(#a3b1ae,#4f615e);--r:16px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;margin:0 0 12px;text-wrap:balance;font-weight:700}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;margin:0 0 8px;text-wrap:balance;font-weight:700}
+h3{font-size:17px;margin:0 0 10px}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}.in{max-width:1240px;margin:0 auto}
+.lede{color:var(--dim);max-width:64ch;margin:0 0 24px}
+button,input{font:inherit}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+
+nav{background:var(--deep2);color:var(--dink);padding:12px max(5vw,16px)}
+nav .in{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.brand{font:700 18px "Space Grotesk",sans-serif;display:flex;align-items:center;gap:10px;margin-right:auto}
+.logo{width:28px;height:28px;border-radius:8px;background:var(--sun);display:grid;place-items:center}
+nav a{color:var(--ddim);text-decoration:none;font-size:15px;padding:10px 2px}nav a:hover{color:#fff}
+
+.scan{background:var(--deep);color:var(--dink)}
+.scan .lede{color:var(--ddim)}
+.grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr);gap:clamp(20px,3vw,40px);align-items:start}
+.drop{position:relative;display:grid;place-items:center;aspect-ratio:4/3;border:2px dashed var(--dline);border-radius:var(--r);
+  background:var(--deep2);overflow:hidden;cursor:pointer;transition:border-color .2s}
+.drop:hover,.drop.over{border-color:var(--sun)}
+.drop img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#061c1a}
+.drop .ph{text-align:center;padding:20px;color:var(--ddim);font-size:15px}
+.drop .ph b{display:block;color:var(--dink);font:600 20px "Space Grotesk",sans-serif;margin:10px 0 4px}
+.laser{position:absolute;left:0;right:0;height:3px;background:var(--sun);box-shadow:0 0 18px 4px rgba(255,201,60,.6);top:0;display:none}
+.drop.busy .laser{display:block;animation:sweep 1s ease-in-out infinite alternate}
+@keyframes sweep{from{top:2%}to{top:96%}}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+.samples-h{margin:18px 0 8px;font-size:14px;color:var(--ddim)}
+.samples{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.samples button{flex:none;scroll-snap-align:start;width:64px;height:64px;border-radius:12px;padding:0;border:2px solid transparent;
+  overflow:hidden;background:var(--deep2)}
+.samples button:hover{border-color:var(--sun)}.samples img{width:100%;height:100%;object-fit:cover;display:block}
+.status{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:14px;color:var(--ddim)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--sun);flex:none}
+.status.ready .dot{background:#5ed3a3}.status.err .dot{background:#ff8b76}
+.pbar{height:4px;border-radius:4px;background:var(--dline);margin-top:8px;overflow:hidden}.pbar i{display:block;height:100%;width:0;background:var(--sun)}
+
+.stage{position:relative;height:clamp(260px,32vw,360px);border-radius:var(--r);background:radial-gradient(ellipse at 50% 85%,#17605a 0%,var(--deep2) 70%);overflow:hidden;touch-action:none;cursor:grab}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--ddim);background:rgba(9,40,38,.7);padding:4px 10px;border-radius:999px}
+.bin{position:absolute;right:14px;bottom:12px;display:none;align-items:center;gap:8px;background:rgba(9,40,38,.85);padding:6px 12px 6px 8px;border-radius:999px;font-size:14px}
+.bin i{width:18px;height:22px;border-radius:3px 3px 5px 5px;display:block}
+.card{background:var(--deep2);border-radius:var(--r);padding:20px;margin-top:14px}
+.empty{color:var(--ddim);font-size:15px;margin:0}
+.res-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.res-name{font:700 clamp(30px,3.6vw,42px)/1 "Space Grotesk",sans-serif}
+.res-en{color:var(--ddim);font-size:14px;margin-top:6px}
+.conf{text-align:right}.conf .num{font-size:30px;font-weight:700;line-height:1}.conf small{display:block;color:var(--ddim);font-size:13px}
+.meter{height:8px;border-radius:8px;background:var(--dline);margin:14px 0 6px;overflow:hidden}.meter i{display:block;height:100%;border-radius:8px;transition:width .6s}
+.warn{display:none;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(255,139,118,.14);color:#ffc2b6;font-size:14px}
+.top3{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}
+.top3 li{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4em;gap:10px;align-items:center}
+.top3 .t{height:6px;border-radius:6px;background:var(--dline);overflow:hidden}.top3 .t i{display:block;height:100%;background:var(--ddim)}
+.top3 span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--ddim)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--dline)}
+.facts dt{font-size:13px;color:var(--ddim)}.facts dd{margin:2px 0 0;font-weight:600;white-space:nowrap}
+.how{margin:14px 0 0;font-size:15px;color:var(--dink)}
+.deposit{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--dline)}
+.deposit label{font-size:14px;color:var(--ddim)}
+.deposit input{width:6.5em;height:44px;border-radius:10px;border:1px solid var(--dline);background:var(--deep);color:var(--dink);padding:0 12px;font-size:16px}
+.deposit output{font:600 18px "Space Grotesk",sans-serif;margin-right:auto;white-space:nowrap}
+.btn{height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--sun);color:var(--sunk);font-weight:600}
+.btn.ghost{background:transparent;color:inherit;border:1px solid var(--line)}
+
+.ledger{width:100%;border-collapse:collapse;font-size:15px}
+.ledger th{text-align:left;font-weight:500;color:var(--dim);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.ledger td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.ledger .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ledger img{width:40px;height:40px;object-fit:cover;border-radius:8px;display:block}
+.ledger tfoot td{font-weight:700;border-bottom:0}
+.lhead{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.soft{background:var(--soft)}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0}
+.tile{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.tile .l{font-size:14px;color:var(--dim)}.tile .num{font-size:clamp(24px,2.6vw,32px);font-weight:700;margin:4px 0 2px;white-space:nowrap}
+.tile .d{font-size:13px;color:var(--ok);font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+.row{display:grid;grid-template-columns:10.5em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px;margin:9px 0}
+.row .t{height:16px;border-radius:5px;background:var(--soft);overflow:hidden}.row .t i{display:block;height:100%;border-radius:5px}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.row small{display:block;color:var(--dim);font-size:13px}
+.cls{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.cls .pair{display:grid;gap:3px}.cls .t{height:7px;border-radius:4px;background:var(--soft);overflow:hidden}.cls .t i{display:block;height:100%}
+.cls .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--ok);font-weight:600;font-size:13px}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin-top:12px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}.kv:first-of-type{border-top:0}
+.kv span:first-child{color:var(--dim)}.kv span:last-child{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bad{color:var(--crit)}.good{color:var(--ok)}
+footer{border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+footer code{background:var(--soft);padding:2px 6px;border-radius:6px;font-size:13px}
+.note{font-size:13px;color:var(--dim);margin-top:10px}
+
+@media(max-width:900px){.grid,.two,.three{grid-template-columns:minmax(0,1fr)}.drop{aspect-ratio:16/9}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){nav a{display:none}.facts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row{grid-template-columns:7.5em minmax(0,1fr) 3.2em}
+  .top3 li{grid-template-columns:7em minmax(0,1fr) 3.4em}.ledger .hide{display:none}}
+@media(prefers-reduced-motion:reduce){.drop.busy .laser{animation:none;top:50%}.meter i{transition:none}}
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2b2200" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19H4.8a1.8 1.8 0 0 1-1.6-2.7L7.5 9"/><path d="M11 19h8.2a1.8 1.8 0 0 0 1.6-2.7l-1.4-2.4"/><path d="m14 16-3 3 3 3"/><path d="M8.3 4.6 9.7 2.2a1.8 1.8 0 0 1 3.1 0l4.3 7.4"/><path d="m13.4 9.4 3.9.9.9-3.9"/><path d="M4.6 9.6 8.5 9l-.6 3.9"/></svg></span>Smart Bank Sampah</div>
+  <a href="#pindai">Pindai</a><a href="#setoran">Setoran</a><a href="#performa">Performa model</a><a href="#dampak">Dampak</a>
+</div></nav>
+
+<section class="band scan" id="pindai"><div class="in grid">
+  <div>
+    <h1>Foto sampahnya, model yang memilahkan.</h1>
+    <p class="lede">Unggah satu foto sampah. EfficientNet-B0 hasil tugas besar ini berjalan langsung di browser, jadi foto tidak dikirim ke server mana pun.</p>
+    <label class="drop" id="drop" for="file">
+      <div class="ph" id="ph"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#ffc93c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg>
+        <b>Seret foto ke sini</b>atau klik untuk memilih, atau tempel dengan Ctrl+V. Di ponsel bisa langsung dari kamera.</div>
+      <img id="prev" alt="" hidden>
+      <div class="laser"></div>
+      <input type="file" id="file" accept="image/*">
+    </label>
+    <p class="samples-h">Belum punya foto? Coba contoh dari data uji:</p>
+    <div class="samples" id="samples"></div>
+    <div class="status" id="status"><span class="dot"></span><span id="stxt">Menyiapkan model…</span></div>
+    <div class="pbar"><i id="pbar"></i></div>
+  </div>
+  <div>
+    <div class="stage" id="stage"><span class="tag" id="stag">10 jenis sampah yang dikenali model</span>
+      <div class="bin" id="bin"><i id="binc"></i><span id="bint"></span></div></div>
+    <div class="card" id="result"><p class="empty">Hasil pindai muncul di sini: jenis sampah, keyakinan model, harga per kg, tong yang tepat, dan cara menanganinya.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="setoran"><div class="in">
+  <div class="lhead"><div><h2>Setoran sesi ini</h2><p class="lede" style="margin:0">Setiap hasil pindai yang dicatat masuk ke sini, seperti buku tabungan nasabah. Tersimpan di browser ini saja.</p></div>
+    <button class="btn ghost" id="clear" type="button">Kosongkan</button></div>
+  <div class="scroll"><table class="ledger"><thead><tr><th>Foto</th><th>Jenis</th><th class="hide">Waktu</th><th class="r">Berat</th><th class="r">Nilai</th></tr></thead>
+    <tbody id="lbody"></tbody><tfoot id="lfoot"></tfoot></table></div>
+  <p class="note">Harga acuan ilustratif untuk prototipe (app/harga_sampah.json); sesuaikan dengan harga pengepul setempat.</p>
+</div></section>
+
+<section class="band soft" id="performa"><div class="in">
+  <h2>Transfer learning menaikkan akurasi 17,7 poin dari CNN biasa</h2>
+  <p class="lede">Rerata tiga seed (42, 123, 2024) pada 1.165 citra uji yang bebas duplikat. Perbedaannya signifikan menurut uji McNemar.</p>
+  <div class="tiles">
+    <div class="tile"><div class="l">Akurasi EfficientNet-B0</div><div class="num">95,74%</div><div class="d">+17,65 poin dari baseline</div></div>
+    <div class="tile"><div class="l">Macro-F1</div><div class="num">0,957</div><div class="d">± 0,002 antar seed</div></div>
+    <div class="tile"><div class="l">Dataset bersih</div><div class="num">8.195 citra</div><div class="d">10 kelas, 23 duplikat dibuang</div></div>
+    <div class="tile"><div class="l">Ambang cek manual</div><div class="num">55%</div><div class="d">di bawahnya, petugas memeriksa</div></div>
+  </div>
+  <div class="two">
+    <div class="panel"><h3>Macro-F1 per model</h3><div id="mbars"></div>
+      <div class="key"><span><i style="background:var(--ok)"></i>Usulan</span><span><i style="background:var(--sun)"></i>Ablasi</span><span><i style="background:var(--base)"></i>Baseline</span></div></div>
+    <div class="panel"><h3>F1 per kelas: baseline lawan usulan</h3><div id="cbars"></div>
+      <div class="key"><span><i style="background:var(--base)"></i>Baseline CNN</span><span><i style="background:var(--ok)"></i>EfficientNet-B0 (angka kanan)</span></div></div>
+  </div>
+  <p class="note">Catatan jujur: tanpa augmentasi justru sedikit lebih tinggi di data uji ini; fine-tuning adalah komponen paling berpengaruh.</p>
+</div></section>
+
+<section class="band" id="dampak"><div class="in">
+  <h2>Satu meja layanan melayani 2,16× lebih banyak nasabah</h2>
+  <p class="lede">Estimasi per unit bank sampah per bulan, dengan asumsi yang dijelaskan di laporan.</p>
+  <div class="three">
+    <div class="panel"><h3>Waktu layanan per item</h3>
+      <div class="kv"><span>Manual</span><span>12,0 detik</span></div><div class="kv"><span>Dengan sistem</span><span class="good">5,56 detik</span></div><div class="kv"><span>Kapasitas</span><span class="good">2,16×</span></div></div>
+    <div class="panel"><h3>Kesalahan pilah</h3>
+      <div class="kv"><span>Manual</span><span class="bad">12,0%</span></div><div class="kv"><span>Dengan sistem</span><span class="good">2,6%</span></div><div class="kv"><span>Rugi salah pilah</span><span>Rp118.800 → Rp25.698</span></div></div>
+    <div class="panel"><h3>Manfaat per bulan</h3>
+      <div class="kv"><span>Hemat tenaga</span><span class="good">Rp161.094</span></div><div class="kv"><span>Tambahan nilai jual</span><span class="good">Rp93.102</span></div><div class="kv"><span>Total</span><span class="good">Rp254.196</span></div></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="in">
+  <p style="margin:0 0 8px"><b>Menjalankan sendiri:</b> dari root repo, <code>uvicorn app.api:app --port 8000</code> lalu buka <code>http://localhost:8000/dashboard/</code>. Tanpa API: <code>python -m http.server 8000 --directory app/web</code>. Membuka file langsung (file://) tidak bisa memuat model.</p>
+  <p style="margin:0">Model: <code>app/web/model.onnx</code>, hasil <code>scripts/export_onnx.py</code> dari <code>models/deploy/model.pt</code>. Objek 3D adalah ilustrasi bentuk per kelas.</p>
+</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/ort.wasm.min.js"></script>
+<script>
+{
+const C={
+  battery:{n:"Baterai",k:"Limbah B3",h:0,how:"Pisahkan! Masukkan ke wadah khusus limbah B3, jangan dicampur sampah lain.",bin:"Merah (B3)",bc:"#e0473a",col:"#e0473a",g:"battery",fb:.9103,fu:.9854},
+  biological:{n:"Organik",k:"Organik",h:0,how:"Tidak dibeli; arahkan ke komposter atau budidaya maggot.",bin:"Hijau (organik)",bc:"#3fae5a",col:"#7a9a3c",g:"blob",fb:.936,fu:.9822},
+  "brown-glass":{n:"Kaca cokelat",k:"Kaca",h:300,how:"Kumpulkan terpisah per warna kaca.",bin:"Kuning (anorganik)",bc:"#ffc93c",col:"#8a4f22",g:"glass",fb:.7733,fu:.9762},
+  cardboard:{n:"Kardus",k:"Kertas",h:2000,how:"Lipat rata, jaga tetap kering.",bin:"Biru (kertas)",bc:"#3a7be0",col:"#b8875a",g:"box",fb:.8659,fu:.9572},
+  "green-glass":{n:"Kaca hijau",k:"Kaca",h:300,how:"Kumpulkan terpisah per warna kaca.",bin:"Kuning (anorganik)",bc:"#ffc93c",col:"#2f9a5c",g:"glass",fb:.8706,fu:.96},
+  metal:{n:"Logam",k:"Logam",h:5000,how:"Pisahkan aluminium dan besi bila memungkinkan.",bin:"Kuning (anorganik)",bc:"#ffc93c",col:"#c4c8cc",g:"can",fb:.6667,fu:.9182},
+  paper:{n:"Kertas",k:"Kertas",h:1500,how:"Jaga tetap kering, pisahkan dari kardus.",bin:"Biru (kertas)",bc:"#3a7be0",col:"#efe6d2",g:"sheets",fb:.8205,fu:.94},
+  plastic:{n:"Plastik",k:"Plastik",h:3000,how:"Kosongkan dan bilas; pisahkan botol PET dari plastik lain.",bin:"Kuning (anorganik)",bc:"#ffc93c",col:"#4aa3ff",g:"bottle",fb:.6482,fu:.9256},
+  trash:{n:"Residu",k:"Residu",h:0,how:"Tidak bernilai jual; buang ke TPS.",bin:"Abu-abu (residu)",bc:"#8d9894",col:"#8d9894",g:"crumple",fb:.7753,fu:.9846},
+  "white-glass":{n:"Kaca bening",k:"Kaca",h:500,how:"Kumpulkan terpisah per warna kaca.",bin:"Kuning (anorganik)",bc:"#ffc93c",col:"#d6ece8",g:"glass",fb:.6697,fu:.9266}
+};
+const ORDER=["battery","biological","brown-glass","cardboard","green-glass","metal","paper","plastic","trash","white-glass"];
+const LOW=.55, MODEL_BYTES=16071427, WASM_BYTES=11246032;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const rp=x=>"Rp"+Math.round(x).toLocaleString("id-ID");
+const pct=(x,d=1)=>(x*100).toFixed(d).replace(".",",")+"%";
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- charts ---------- */
+const MODELS=[["EfficientNet-B0","usulan, 2 tahap",.9574,"var(--ok)"],["Tanpa augmentasi","ablasi",.9657,"var(--sun)"],["MobileNetV3","ablasi, backbone ringan",.9571,"var(--sun)"],["Tanpa fine-tuning","ablasi, backbone beku",.9293,"var(--sun)"],["CNN 4 blok","baseline dari nol",.79,"var(--base)"]];
+$("mbars").innerHTML=MODELS.map(m=>`<div class="row"><div>${m[0]}<small>${m[1]}</small></div><div class="t"><i style="width:${m[2]*100}%;background:${m[3]}"></i></div><div class="v">${m[2].toFixed(3).replace(".",",")}</div></div>`).join("");
+$("cbars").innerHTML=[...ORDER].sort((a,b)=>(C[b].fu-C[b].fb)-(C[a].fu-C[a].fb)).map(k=>`<div class="cls"><div>${C[k].n}</div><div class="pair"><div class="t"><i style="width:${C[k].fb*100}%;background:var(--base)"></i></div><div class="t"><i style="width:${C[k].fu*100}%;background:var(--ok)"></i></div></div><div class="v">${C[k].fu.toFixed(2).replace(".",",")}</div></div>`).join("");
+
+/* ---------- 3D stage ---------- */
+const stage=$("stage");
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+stage.prepend(renderer.domElement);
+const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(38,1,.1,100);
+cam.position.set(0,2.6,7.4);cam.lookAt(0,.2,0);
+scene.add(new THREE.HemisphereLight(0xffffff,0x1b4d48,1.05));
+const key=new THREE.DirectionalLight(0xffffff,1.1);key.position.set(4,6,5);scene.add(key);
+const rimL=new THREE.DirectionalLight(0xffc93c,.35);rimL.position.set(-5,2,-4);scene.add(rimL);
+const world=new THREE.Group();scene.add(world);
+const disc=new THREE.Mesh(new THREE.CylinderGeometry(3.3,3.4,.18,64),new THREE.MeshStandardMaterial({color:0x0b2e2c,roughness:.7}));
+disc.position.y=-.95;world.add(disc);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(1.35,.05,12,80),new THREE.MeshBasicMaterial({color:0xffc93c,transparent:true,opacity:0}));
+ring.rotation.x=Math.PI/2;ring.position.y=-.84;world.add(ring);
+
+const std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o));
+function lumpy(r,det,amt,c,rough){const g=new THREE.IcosahedronGeometry(r,det),p=g.attributes.position,v=new THREE.Vector3();
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const s=1+amt*(Math.sin(v.x*3.1)+Math.sin(v.y*2.7+1)+Math.sin(v.z*3.7+2))/3;p.setXYZ(i,v.x*s,v.y*s,v.z*s)}
+  g.computeVertexNormals();return new THREE.Mesh(g,std(c,{roughness:rough}))}
+function bottle(c,glass){const g=new THREE.Group(),m=glass?std(c,{roughness:.05,transparent:true,opacity:.62,metalness:.1}):std(c,{roughness:.2,transparent:true,opacity:.8});
+  const pts=[[0,-.8],[.46,-.8],[.5,-.7],[.5,.35],[.22,.75],[.18,1.05],[.2,1.1],[0,1.1]].map(p=>new THREE.Vector2(p[0],p[1]));
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(pts,40),m));
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(.21,.21,.16,24),std(glass?0x7c8784:0xffffff,{roughness:.4}));cap.position.y=1.17;g.add(cap);
+  if(!glass){const lab=new THREE.Mesh(new THREE.CylinderGeometry(.505,.505,.42,40,1,true),std(0xffc93c));lab.position.y=-.1;g.add(lab)}
+  return g}
+function build(k){const c=C[k],g=new THREE.Group();
+  if(c.g==="battery"){g.add(new THREE.Mesh(new THREE.CylinderGeometry(.36,.36,1.4,32),std(0x26292c,{metalness:.4,roughness:.4})));
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(.365,.365,.55,32),std(c.col));b.position.y=.3;g.add(b);
+    const t=new THREE.Mesh(new THREE.CylinderGeometry(.14,.14,.14,20),std(0xd9a441,{metalness:.9,roughness:.25}));t.position.y=.77;g.add(t)}
+  else if(c.g==="blob"){const a=lumpy(.62,3,.18,0x7a9a3c,.85);g.add(a);const b=lumpy(.38,2,.2,0xc98a3a,.8);b.position.set(.5,-.25,.3);g.add(b);
+    const s=new THREE.Mesh(new THREE.CylinderGeometry(.03,.04,.35,8),std(0x5a3d1e));s.position.set(0,.72,0);s.rotation.z=.3;g.add(s)}
+  else if(c.g==="box"){const b=new THREE.Mesh(new THREE.BoxGeometry(1.5,1,1.05),std(c.col,{roughness:.95}));g.add(b);
+    const tape=new THREE.Mesh(new THREE.BoxGeometry(1.52,.02,.22),std(0xd8c29a,{roughness:.5}));tape.position.y=.51;g.add(tape);
+    const f=new THREE.Mesh(new THREE.BoxGeometry(1.5,.02,.5),std(0xa57749,{roughness:.95}));f.position.set(0,.62,-.6);f.rotation.x=-.9;g.add(f)}
+  else if(c.g==="sheets"){for(let i=0;i<6;i++){const s=new THREE.Mesh(new THREE.BoxGeometry(1.3,.04,.95),std(i%2?0xffffff:c.col,{roughness:.95}));s.position.y=-.45+i*.09;s.rotation.y=(i*37%11-5)*.025;g.add(s)}
+    const cr=lumpy(.3,1,.35,0xffffff,.9);cr.position.set(.35,.35,.1);g.add(cr)}
+  else if(c.g==="can"){const b=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,1.35,40),std(c.col,{metalness:.55,roughness:.28}));g.add(b);
+    const band=new THREE.Mesh(new THREE.CylinderGeometry(.505,.505,.5,40,1,true),std(0xe0473a,{metalness:.5,roughness:.35}));g.add(band);
+    const top=new THREE.Mesh(new THREE.CylinderGeometry(.44,.5,.08,40),std(0x9ea3a8,{metalness:1,roughness:.2}));top.position.y=.71;g.add(top);
+    const tab=new THREE.Mesh(new THREE.TorusGeometry(.1,.025,8,20),std(0xcfd3d6,{metalness:1}));tab.rotation.x=Math.PI/2;tab.position.set(.15,.76,0);g.add(tab)}
+  else if(c.g==="glass"||c.g==="bottle"){g.add(bottle(c.col,c.g==="glass"))}
+  else{g.add(lumpy(.7,3,.32,c.col,.95));const w=lumpy(.3,1,.4,0x5d6663,.9);w.position.set(-.45,-.3,.35);g.add(w)}
+  g.scale.setScalar(.55);return g}
+const objs=ORDER.map((k,i)=>{const g=build(k);g.userData={k,a:i/ORDER.length*Math.PI*2,tp:new THREE.Vector3(),ts:.55};world.add(g);return g});
+let selected=null, burst=[];
+function layout(){objs.forEach(o=>{const sel=o.userData.k===selected,r=selected?3.05:2.35;
+  if(sel){o.userData.tp.set(0,.05,0);o.userData.ts=1.25}else{o.userData.tp.set(Math.cos(o.userData.a)*r,-.55,Math.sin(o.userData.a)*r);o.userData.ts=selected?.32:.55}})}
+layout();objs.forEach(o=>{o.position.copy(o.userData.tp)});
+function pop(color){if(reduce)return;burst.forEach(b=>world.remove(b));burst=[];
+  const geo=new THREE.BoxGeometry(.09,.09,.09);
+  for(let i=0;i<46;i++){const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:i%3?color:0xffc93c,transparent:true}));
+    const a=Math.random()*Math.PI*2,s=.04+Math.random()*.06;m.userData={v:new THREE.Vector3(Math.cos(a)*s,.05+Math.random()*.09,Math.sin(a)*s),life:1};m.position.set(0,0,0);world.add(m);burst.push(m)}}
+let rotY=0,tilt=0,drag=false,lx=0,ly=0,idle=0;
+stage.addEventListener("pointerdown",e=>{drag=true;lx=e.clientX;ly=e.clientY;stage.setPointerCapture(e.pointerId)});
+stage.addEventListener("pointermove",e=>{if(!drag)return;rotY+=(e.clientX-lx)*.008;tilt=Math.max(-.35,Math.min(.5,tilt+(e.clientY-ly)*.004));lx=e.clientX;ly=e.clientY;idle=0});
+stage.addEventListener("pointerup",()=>{drag=false});stage.addEventListener("pointercancel",()=>{drag=false});
+const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe(stage);
+let t0=performance.now();
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-t0)/1000);t0=now;
+  if(!drag&&!reduce)rotY+=dt*.35;world.rotation.y=rotY;world.rotation.x=tilt;
+  objs.forEach(o=>{o.position.lerp(o.userData.tp,.08);const s=o.scale.x+(o.userData.ts-o.scale.x)*.1;o.scale.setScalar(s);
+    if(o.userData.k===selected&&!reduce){o.rotation.y+=dt*.9;o.position.y=o.userData.tp.y+Math.sin(now/600)*.06}});
+  ring.material.opacity+=((selected?.9:0)-ring.material.opacity)*.08;
+  burst=burst.filter(b=>{b.userData.life-=dt*.8;b.position.add(b.userData.v);b.userData.v.y-=.004;b.material.opacity=Math.max(0,b.userData.life);b.rotation.x+=.2;
+    if(b.userData.life<=0){world.remove(b);b.material.dispose();return false}return true});
+  renderer.render(scene,cam)}
+requestAnimationFrame(tick);
+
+/* ---------- model ---------- */
+const st=$("status"),stxt=$("stxt"),pb=$("pbar");
+let session=null,loading=null;
+async function grab(url,total,onp){const r=await fetch(url);if(!r.ok)throw new Error(url+" HTTP "+r.status);
+  if(!r.body)return new Uint8Array(await r.arrayBuffer());
+  const rd=r.body.getReader(),parts=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}
+  const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
+function loadModel(){if(loading)return loading;
+  loading=(async()=>{
+    if(location.protocol==="file:")throw new Error("file");
+    const all=MODEL_BYTES+WASM_BYTES;let a=0,b=0;
+    const upd=()=>{const mb=(a+b)/1e6;stxt.textContent=`Mengunduh model… ${mb.toFixed(1).replace(".",",")} dari ${(all/1e6).toFixed(1).replace(".",",")} MB (sekali saja)`;pb.style.width=Math.min(100,(a+b)/all*100)+"%"};
+    const [wasm,model]=await Promise.all([grab("vendor/ort-wasm-simd-threaded.wasm",WASM_BYTES,n=>{b=n;upd()}),grab("model.onnx",MODEL_BYTES,n=>{a=n;upd()})]);
+    ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;ort.env.wasm.wasmBinary=wasm.buffer;
+    ort.env.wasm.wasmPaths={mjs:new URL("vendor/ort-wasm-simd-threaded.js",document.baseURI).href};
+    stxt.textContent="Menyiapkan model…";
+    session=await ort.InferenceSession.create(model,{executionProviders:["wasm"]});
+    st.className="status ready";stxt.textContent="Model siap · EfficientNet-B0 · berjalan di perangkatmu";pb.parentNode.style.visibility="hidden";
+  })().catch(e=>{st.className="status err";console.error(e);
+    stxt.textContent=e.message==="file"?"Buka lewat server lokal (lihat cara di bagian bawah), bukan langsung dari file."
+      :/model\.onnx HTTP 404/.test(e.message)?"Versi pratinjau: file model tidak disertakan di sini. Jalankan dari repo (cara di bagian bawah) untuk memindai foto."
+      :"Model gagal dimuat. Muat ulang halaman atau jalankan lewat server lokal.";pb.parentNode.style.visibility="hidden";throw e});
+  return loading}
+loadModel().catch(()=>{});
+
+function tensorFrom(img){const S=224,c=document.createElement("canvas");c.width=c.height=S;const x=c.getContext("2d");
+  const w=img.naturalWidth,h=img.naturalHeight,side=Math.min(w,h)*224/256;
+  x.imageSmoothingQuality="high";x.drawImage(img,(w-side)/2,(h-side)/2,side,side,0,0,S,S);
+  const d=x.getImageData(0,0,S,S).data,f=new Float32Array(3*S*S),M=[.485,.456,.406],SD=[.229,.224,.225];
+  for(let i=0;i<S*S;i++)for(let ch=0;ch<3;ch++)f[ch*S*S+i]=(d[i*4+ch]/255-M[ch])/SD[ch];
+  return new ort.Tensor("float32",f,[1,3,S,S])}
+
+/* ---------- scan flow ---------- */
+const drop=$("drop"),prev=$("prev"),ph=$("ph"),res=$("result");
+let last=null;
+async function scan(src,thumb){
+  drop.classList.add("busy");prev.hidden=false;ph.hidden=true;
+  try{
+    const img=new Image();img.src=src;await img.decode();prev.src=src;
+    await loadModel();
+    const t=performance.now();
+    const out=await session.run({input:tensorFrom(img)});
+    const ms=performance.now()-t;
+    const z=Array.from(out.logits.data),mx=Math.max(...z),e=z.map(v=>Math.exp(v-mx)),s=e.reduce((p,q)=>p+q,0),pr=e.map(v=>v/s);
+    const rank=pr.map((p,i)=>[ORDER[i],p]).sort((a,b)=>b[1]-a[1]);
+    if(!reduce)await new Promise(r=>setTimeout(r,650));
+    show(rank,ms,thumb||src);
+  }catch(err){if(!session&&st.className.includes("err"))res.innerHTML='<p class="empty">Model belum bisa dipakai. Lihat pesan di bawah kotak unggah.</p>';
+    else res.innerHTML='<p class="empty">Gambar ini tidak bisa dibaca. Coba foto JPG atau PNG.</p>';prev.hidden=true;ph.hidden=false}
+  finally{drop.classList.remove("busy")}}
+function show(rank,ms,thumb){
+  const [k,p]=rank[0],c=C[k];last={k,p,thumb};
+  selected=k;layout();pop(new THREE.Color(c.bc));
+  $("stag").textContent="Hasil pindai";$("bin").style.display="flex";$("binc").style.background=c.bc;$("bint").textContent="Tong "+c.bin;
+  const low=p<LOW;
+  res.innerHTML=`<div class="res-top"><div><div class="res-name">${esc(c.n)}</div><div class="res-en">kelas model: ${esc(k)} · ${ms.toFixed(0)} ms</div></div>
+    <div class="conf"><div class="num">${pct(p)}</div><small>keyakinan model</small></div></div>
+    <div class="meter"><i style="width:${p*100}%;background:${low?"#ff8b76":"#5ed3a3"}"></i></div>
+    <p class="warn" style="display:${low?"block":"none"}">Keyakinan di bawah 55%. Minta petugas memastikan jenisnya sebelum ditimbang.</p>
+    <ul class="top3">${rank.slice(0,3).map(([kk,pp])=>`<li><span>${esc(C[kk].n)}</span><span class="t"><i style="width:${pp*100}%"></i></span><span>${pct(pp)}</span></li>`).join("")}</ul>
+    <dl class="facts"><div><dt>Kategori</dt><dd>${esc(c.k)}</dd></div><div><dt>Harga acuan</dt><dd>${c.h?rp(c.h)+"/kg":"Tidak dibeli"}</dd></div><div><dt>Tong</dt><dd>${esc(c.bin)}</dd></div></dl>
+    <p class="how"><b>Penanganan:</b> ${esc(c.how)}</p>
+    <form class="deposit" id="dep"><label for="kg">Berat</label><input id="kg" type="number" min="0.01" max="1000" step="0.01" value="1" inputmode="decimal"><span>kg</span>
+      <output id="val">${rp(c.h)}</output><button class="btn" type="submit">Catat setoran</button></form>`;
+  const kg=$("kg"),val=$("val");
+  kg.addEventListener("input",()=>{val.textContent=rp(c.h*(parseFloat(kg.value)||0))});
+  $("dep").addEventListener("submit",ev=>{ev.preventDefault();const w=parseFloat(kg.value);if(!(w>0))return kg.focus();
+    addEntry({k,w,v:c.h*w,t:new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}),img:last.thumb});
+    $("dep").querySelector("button").textContent="Tercatat ✓";setTimeout(()=>{const b=$("dep")?.querySelector("button");if(b)b.textContent="Catat setoran"},1400)});
+}
+function small(img){const c=document.createElement("canvas"),S=80;c.width=c.height=S;const x=c.getContext("2d"),m=Math.min(img.naturalWidth,img.naturalHeight);
+  x.drawImage(img,(img.naturalWidth-m)/2,(img.naturalHeight-m)/2,m,m,0,0,S,S);return c.toDataURL("image/jpeg",.7)}
+async function fromFile(f){if(!f)return;if(!f.type.startsWith("image/")){res.innerHTML='<p class="empty">Berkas itu bukan gambar. Pilih foto JPG atau PNG.</p>';return}
+  const url=URL.createObjectURL(f),img=new Image();img.src=url;
+  try{await img.decode()}catch{res.innerHTML='<p class="empty">Format gambar ini tidak didukung browser (mis. HEIC). Simpan sebagai JPG lalu coba lagi.</p>';return}
+  scan(url,small(img))}
+$("file").addEventListener("change",e=>{fromFile(e.target.files[0]);e.target.value=""});
+["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>fromFile(e.dataTransfer.files[0]));
+addEventListener("paste",e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));if(it)fromFile(it.getAsFile())});
+$("samples").innerHTML=ORDER.map(k=>`<button type="button" data-k="${k}" aria-label="Contoh ${esc(C[k].n)}" title="${esc(C[k].n)}"><img src="samples/${k}.jpg" alt=""></button>`).join("");
+$("samples").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const img=new Image();img.src=`samples/${b.dataset.k}.jpg`;
+  try{await img.decode();scan(img.src,small(img))}catch{}});
+
+/* ---------- ledger ---------- */
+const KEY="sbs-setoran-v1";let entries=[];
+try{entries=JSON.parse(localStorage.getItem(KEY)||"[]")}catch{entries=[]}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(entries.slice(-50)))}catch{}}
+function addEntry(x){entries.push(x);save();drawLedger()}
+function drawLedger(){
+  if(!entries.length){$("lbody").innerHTML='<tr><td colspan="5" style="color:var(--dim)">Belum ada setoran. Pindai sampah lalu tekan “Catat setoran”.</td></tr>';$("lfoot").innerHTML="";return}
+  $("lbody").innerHTML=entries.slice().reverse().map(x=>{const c=C[x.k]||{n:x.k};const im=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x.img||"")?`<img src="${x.img}" alt="">`:"";
+    return `<tr><td>${im}</td><td>${esc(c.n)}</td><td class="hide">${esc(x.t)}</td><td class="r">${esc(Number(x.w).toLocaleString("id-ID"))} kg</td><td class="r">${rp(+x.v||0)}</td></tr>`}).join("");
+  const tw=entries.reduce((s,x)=>s+(+x.w||0),0),tv=entries.reduce((s,x)=>s+(+x.v||0),0);
+  $("lfoot").innerHTML=`<tr><td></td><td>Total ${entries.length} setoran</td><td class="hide"></td><td class="r">${tw.toLocaleString("id-ID",{maximumFractionDigits:2})} kg</td><td class="r">${rp(tv)}</td></tr>`}
+$("clear").addEventListener("click",()=>{entries=[];save();drawLedger()});
+drawLedger();
+}
+</script>
+</body>
+</html>
